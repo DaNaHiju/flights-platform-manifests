@@ -1,6 +1,6 @@
-# Alertas de flights-api (staging). Las toma kube-prometheus-stack porque
-# ruleSelectorNilUsesHelmValues=false; el Application grafana-dashboards sincroniza
-# este directorio, así que no hace falta otro Application.
+# flights-api (staging) alerts. kube-prometheus-stack picks them up because
+# ruleSelectorNilUsesHelmValues=false; the grafana-dashboards Application syncs
+# this directory, so no other Application is needed.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -10,10 +10,10 @@ spec:
   groups:
     - name: flights-api
       rules:
-        # Proporción de respuestas 5xx sobre el total de requests que llegan a
-        # flights-api-staging (métricas Istio, ventana de 5m). `or vector(0)` da 0
-        # en vez de "sin datos" cuando no hay errores. Sin tráfico el cociente es
-        # NaN y no dispara. Umbral: más de 1% de errores.
+        # Share of 5xx responses over all requests reaching flights-api-staging
+        # (Istio metrics, 5m window). `or vector(0)` yields 0 instead of "no data"
+        # when there are no errors. With no traffic the ratio is NaN and the alert
+        # does not fire. Threshold: more than 1% errors.
         - alert: FlightsApiHighErrorRate
           expr: |
             (sum(rate(istio_requests_total{destination_workload="flights-api-staging",response_code=~"5.."}[5m])) or vector(0))
@@ -24,15 +24,15 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "flights-api tiene más de 1% de errores 5xx"
-            description: "Más del 1% de las respuestas de flights-api-staging fueron 5xx durante 5 minutos; revisá los logs de la API y del sidecar y el dashboard flights-api RED."
-        # Réplicas disponibles del Deployment flights-api-staging según
-        # kube-state-metrics. Con 0 la API no atiende ningún request.
+            summary: "flights-api has more than 1% 5xx errors"
+            description: "More than 1% of flights-api-staging responses were 5xx for 5 minutes; check the API and sidecar logs and the flights-api RED dashboard."
+        # Available replicas of the flights-api-staging Deployment, from
+        # kube-state-metrics. At 0 the API serves no requests.
         - alert: FlightsApiDown
           expr: kube_deployment_status_replicas_available{namespace="staging",deployment="flights-api-staging"} == 0
           for: 1m
           labels:
             severity: critical
           annotations:
-            summary: "flights-api no tiene réplicas disponibles"
-            description: "El Deployment flights-api-staging no tiene réplicas disponibles hace 1 minuto; revisá los pods en el namespace staging (kubectl describe, eventos, pull de imagen)."
+            summary: "flights-api has no available replicas"
+            description: "The flights-api-staging Deployment has had no available replicas for 1 minute; check the pods in the staging namespace (kubectl describe, events, image pull)."
