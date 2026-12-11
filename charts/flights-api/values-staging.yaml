@@ -1,5 +1,5 @@
 image:
-  tag: "sha-55d4ab2"
+  tag: "sha-08c7fdb"
 
 serviceAccount:
   # Created by hand per namespace (bootstrap) — see CLAUDE.md, "ghcr-pull".
