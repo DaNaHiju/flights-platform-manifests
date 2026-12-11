@@ -5,8 +5,8 @@
 #   Request rate           - requests/s reaching flights-api-staging (5m rate, all codes).
 #   Error rate %           - share of 5xx responses over total requests; `or vector(0)`
 #                            yields 0 instead of "no data" when there are no errors.
-#   Latencia p95           - 95th percentile of request duration in ms, from the Istio histogram.
-#   Memoria por contenedor - working set memory per container (app and istio-proxy) of the pods.
+#   p95 latency            - 95th percentile of request duration in ms, from the Istio histogram.
+#   Memory per container   - working set memory per container (app and istio-proxy) of the pods.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -36,7 +36,7 @@ data:
             "id": 1,
             "type": "timeseries",
             "title": "Request rate",
-            "description": "Peticiones por segundo que recibe flights-api-staging (tasa de 5m, suma de todos los códigos).",
+            "description": "Requests per second reaching flights-api-staging (5m rate, all response codes).",
             "datasource": {
               "type": "prometheus",
               "uid": "prometheus"
@@ -68,7 +68,7 @@ data:
             "id": 2,
             "type": "timeseries",
             "title": "Error rate %",
-            "description": "Porcentaje de peticiones con respuesta 5xx sobre el total; 'or vector(0)' da 0 cuando no hubo errores.",
+            "description": "Share of requests answered with 5xx; 'or vector(0)' yields 0 when there are no errors.",
             "datasource": {
               "type": "prometheus",
               "uid": "prometheus"
@@ -99,8 +99,8 @@ data:
           {
             "id": 3,
             "type": "timeseries",
-            "title": "Latencia p95",
-            "description": "Percentil 95 de la duración de las peticiones en milisegundos, calculado desde el histograma de Istio.",
+            "title": "p95 latency",
+            "description": "95th percentile of request duration in milliseconds, from the Istio histogram.",
             "datasource": {
               "type": "prometheus",
               "uid": "prometheus"
@@ -131,8 +131,8 @@ data:
           {
             "id": 4,
             "type": "timeseries",
-            "title": "Memoria por contenedor",
-            "description": "Working set de memoria de cada contenedor de los pods flights-api-staging (app y sidecar istio-proxy).",
+            "title": "Memory per container",
+            "description": "Working set memory of each container in the flights-api-staging pods (app and istio-proxy sidecar).",
             "datasource": {
               "type": "prometheus",
               "uid": "prometheus"
