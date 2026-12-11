@@ -6,7 +6,7 @@
 replicaCount: 2
 
 image:
-  tag: "0.1.0"
+  tag: "v0.2.0"
 
 serviceAccount:
   # Created by hand per namespace (bootstrap) — see CLAUDE.md, "ghcr-pull".
