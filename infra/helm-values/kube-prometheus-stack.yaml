@@ -101,12 +101,15 @@ grafana:
   # The Application ignores /data/admin-password (see ignoreDifferences there).
   persistence:
     enabled: false
+  # Memory limits raised after OOMKills at 384Mi (grafana) and 128Mi (both
+  # sidecars), seen as lastState.terminated.reason=OOMKilled on all three
+  # containers while the node still had ~9 GiB available.
   resources:
     requests:
       cpu: 50m
-      memory: 192Mi
+      memory: 256Mi
     limits:
-      memory: 384Mi
+      memory: 768Mi
   # Applies to both sidecars (dashboards and datasources). Without it they have
   # no requests or limits.
   sidecar:
@@ -115,7 +118,7 @@ grafana:
         cpu: 10m
         memory: 64Mi
       limits:
-        memory: 128Mi
+        memory: 256Mi
 
 alertmanager:
   enabled: true
