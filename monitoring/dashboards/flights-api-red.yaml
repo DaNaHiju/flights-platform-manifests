@@ -7,6 +7,9 @@
 #                            yields 0 instead of "no data" when there are no errors.
 #   p95 latency            - 95th percentile of request duration in ms, from the Istio histogram.
 #   Memory per container   - working set memory per container (app and istio-proxy) of the pods.
+# Every istio_* selector filters reporter="destination": both the caller's and
+# the API's Envoy sidecar report each request, so without it traffic counts twice
+# (a ~5 req/s load test showed ~10 req/s).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -59,7 +62,7 @@ data:
                   "type": "prometheus",
                   "uid": "prometheus"
                 },
-                "expr": "sum(rate(istio_requests_total{destination_workload=\"flights-api-staging\"}[5m]))",
+                "expr": "sum(rate(istio_requests_total{reporter=\"destination\",destination_workload=\"flights-api-staging\"}[5m]))",
                 "refId": "A"
               }
             ]
@@ -91,7 +94,7 @@ data:
                   "type": "prometheus",
                   "uid": "prometheus"
                 },
-                "expr": "(sum(rate(istio_requests_total{destination_workload=\"flights-api-staging\",response_code=~\"5..\"}[5m])) or vector(0)) / sum(rate(istio_requests_total{destination_workload=\"flights-api-staging\"}[5m])) * 100",
+                "expr": "(sum(rate(istio_requests_total{reporter=\"destination\",destination_workload=\"flights-api-staging\",response_code=~\"5..\"}[5m])) or vector(0)) / sum(rate(istio_requests_total{reporter=\"destination\",destination_workload=\"flights-api-staging\"}[5m])) * 100",
                 "refId": "A"
               }
             ]
@@ -123,7 +126,7 @@ data:
                   "type": "prometheus",
                   "uid": "prometheus"
                 },
-                "expr": "histogram_quantile(0.95, sum by (le) (rate(istio_request_duration_milliseconds_bucket{destination_workload=\"flights-api-staging\"}[5m])))",
+                "expr": "histogram_quantile(0.95, sum by (le) (rate(istio_request_duration_milliseconds_bucket{reporter=\"destination\",destination_workload=\"flights-api-staging\"}[5m])))",
                 "refId": "A"
               }
             ]
