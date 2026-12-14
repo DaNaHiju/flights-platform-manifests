@@ -63,7 +63,7 @@ unset AMADEUS_API_KEY
 
 Without it, the ExternalSecret reports `SecretSyncedError`, the
 `flights-api-staging` Application shows Degraded, and searches answer 503
-`provider_not_configured`. Health, readiness, bookings and `/deals` keep working.
+`provider_not_configured`. Health, readiness and `/deals` keep working.
 Details: CLAUDE.md, "Bootstrap: homelab source secrets".
 
 The `amadeus` block in `charts/flights-api/values.yaml` is **off by default** and

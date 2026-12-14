@@ -46,7 +46,7 @@ spec:
                 name: {{ include "flights-api.fullname" . }}
             {{- if .Values.amadeus.enabled }}
             # AMADEUS_API_KEY. optional: a missing key degrades search to 503,
-            # it does not stop the pod (health, bookings, deals keep working).
+            # it does not stop the pod (health and deals keep working).
             # envFrom is read at container start: after rotating the key, restart
             # the pods to pick it up.
             - secretRef:
@@ -56,7 +56,7 @@ spec:
             {{- if .Values.pixabay.enabled }}
             # PIXABAY_API_KEY. optional: a missing key only means no destination
             # photos (the page keeps its gradient); the pod still starts and
-            # search, bookings and deals keep working. Read at container start:
+            # search and deals keep working. Read at container start:
             # restart the pods after rotating the key.
             - secretRef:
                 name: {{ include "flights-api.fullname" . }}-pixabay
