@@ -120,3 +120,8 @@ istio:
 # `app` node group (see values-eks.yaml).
 nodeSelector: {}
 tolerations: []
+
+# Pod and container securityContext. Empty renders nothing; each environment
+# opts in from its own values file (today: staging).
+podSecurityContext: {}
+securityContext: {}

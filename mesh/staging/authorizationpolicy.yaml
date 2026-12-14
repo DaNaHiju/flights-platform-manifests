@@ -1,0 +1,57 @@
+# Who may call whom inside `staging`: everything is denied, then each hop of the
+# request path is allowed by the caller's ServiceAccount (its mTLS identity,
+# which relies on the STRICT PeerAuthentication next to this file).
+#
+#   istio ingress gateway -> flights-web -> flights-api
+#
+# Only affects pods WITH a sidecar (today: flights-web and flights-api).
+# Prometheus scrapes and kubelet probes go to pilot-agent on 15020, which these
+# policies do not filter. A new meshed service or caller needs its own ALLOW.
+#
+# The mesh-staging Application syncs with prune: false: removing a policy from
+# Git (or reverting the commit) leaves it live until a `kubectl delete`.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-all
+  namespace: staging
+  annotations:
+    # After the ALLOW policies below (wave 0), so the site is never left with
+    # the deny in place and the allows still missing.
+    argocd.argoproj.io/sync-wave: "1"
+# Empty spec: an ALLOW policy with no rules matches nothing, for every workload.
+spec: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-gateway-to-flights-web
+  namespace: staging
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flights-web
+      app.kubernetes.io/instance: flights-web-staging
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-system/sa/istio-ingressgateway
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-flights-web-to-flights-api
+  namespace: staging
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flights-api
+      app.kubernetes.io/instance: flights-api-staging
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/staging/sa/flights-web-staging
