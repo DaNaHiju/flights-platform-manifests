@@ -6,6 +6,24 @@ serviceAccount:
   imagePullSecrets:
     - name: ghcr-pull
 
+# Pod level. 10001 is the `app` user of the api image; numeric so the kubelet
+# can verify runAsNonRoot. Set here, not in values.yaml: staging only for now.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# The api writes nothing to disk (logs go to stdout, PYTHONDONTWRITEBYTECODE=1
+# in the image), so no writable volume is mounted.
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
 config:
   ENVIRONMENT: staging
   # Staging users fly from TLV: price in shekels. Keep in sync with the worker's homelab values.
