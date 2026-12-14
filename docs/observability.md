@@ -16,7 +16,7 @@ kube-prometheus-stack 92.3.0 en ns `monitoring` (Prometheus, Alertmanager, Grafa
 **Qué no recoge y por qué**
 - etcd, scheduler, controller-manager y kube-proxy están `enabled: false` en los values: k3s los embebe en un solo proceso, sus endpoints estándar no existen y los targets quedarían DOWN falsos.
 - CoreDNS también está `enabled: false`: su Service headless vive en `kube-system`, que `platform-infra` no admite como destination.
-- Métricas propias de la app (`http_requests_total`, `bookings_created_total`, `provider_errors_total`, `http_request_duration_seconds`): `/metrics` responde 200, pero el merge de :15020 no las incluye. El pod no tiene las annotations `prometheus.io/*` en el template del Deployment, así que Istio no sabe dónde está el endpoint de la app (las que se ven en el pod vivo las inyecta Istio apuntando a 15020). Hacen falta `prometheus.io/scrape: "true"`, `port: "8000"`, `path: "/metrics"` en el pod template.
+- The app's own metrics (`http_requests_total`, `provider_errors_total`, `http_request_duration_seconds`): `/metrics` answers 200, but the :15020 merge does not include them. The Deployment's pod template has no `prometheus.io/*` annotations, so Istio does not know where the app's endpoint is (the ones visible on the live pod are injected by Istio and point to 15020). The pod template needs `prometheus.io/scrape: "true"`, `port: "8000"`, `path: "/metrics"`.
 
 ## 2. Las queries del dashboard "flights-api RED"
 

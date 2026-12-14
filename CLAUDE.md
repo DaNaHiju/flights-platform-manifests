@@ -124,7 +124,7 @@ kind is NOT used. Never propose it.
   restart the flights-api pods afterwards (the worker reads it on its next run).
 - Until the Secret exists the ExternalSecret reports SecretSyncedError (the
   flights-api-staging Application shows Degraded) and searches answer 503
-  `provider_not_configured`. Health, readiness, bookings and /deals keep working.
+  `provider_not_configured`. Health, readiness and /deals keep working.
   Without `flights-pixabay` the same happens to its ExternalSecret, and the web
   shows gradients instead of destination photos; nothing else is affected.
 - Does NOT apply on EKS: there the key belongs in AWS Secrets Manager (not wired
