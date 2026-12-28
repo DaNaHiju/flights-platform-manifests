@@ -26,6 +26,8 @@ spec:
         spec:
           serviceAccountName: {{ include "flights-worker.serviceAccountName" . }}
           restartPolicy: {{ .Values.cronjob.restartPolicy }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
           {{- with .Values.nodeSelector }}
           nodeSelector:
             {{- toYaml . | nindent 12 }}

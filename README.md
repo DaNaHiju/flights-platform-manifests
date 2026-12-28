@@ -1,5 +1,11 @@
 # flights-platform-manifests
 
+[![Validate](https://github.com/DaNaHiju/flights-platform-manifests/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/DaNaHiju/flights-platform-manifests/actions/workflows/validate.yml)
+
+Part of **Brisa**, a flight-search platform on Kubernetes. Start with the
+[app repo README](https://github.com/danahiju/flights-platform) for the overview,
+screenshots and architecture.
+
 GitOps desired state for the flights platform: Helm charts, ArgoCD
 Applications/ApplicationSets/AppProjects, ExternalSecrets and monitoring
 config. ArgoCD syncs this repo; nothing here is applied by hand except the
@@ -30,8 +36,8 @@ bootstrap exceptions listed in [CLAUDE.md](CLAUDE.md).
 | Environment | Where | Sync |
 |---|---|---|
 | staging | k3s homelab (pop-os) | automatic |
-| production | k3s homelab (pop-os) | manual + weekend sync window |
-| EKS | AWS, only for assignment evidence (`argocd/eks/`) | own ArgoCD |
+| production | k3s homelab (pop-os): defined, not running yet | manual + weekend deny window |
+| EKS | AWS, applied and destroyed on 2026-11-17 (`argocd/eks/`) | own ArgoCD |
 
 ## How the Amadeus API key is provisioned (staging)
 
@@ -75,6 +81,13 @@ rendered before.
 Redis in front of every Amadeus call (searches 10 min, airline names 7 days,
 airport/city typeahead 1 day, deals 7 h). Full table: the app repo README.
 
+## Checks
+
+`.github/workflows/validate.yml` runs on every PR and on `main`: gitleaks over the
+full history, `helm lint` and `helm template` for each chart and environment,
+kubeconform against the Kubernetes and CRD schemas, and a Trivy misconfiguration
+scan (HIGH and CRITICAL fail). It never touches a cluster.
+
 ## Layout
 
 ```
@@ -98,8 +111,6 @@ docs/                   Observability notes
   Reloader installed).
 - Egress: the mesh allows any outbound host. A `ServiceEntry` for
   `api.amadeus.com` plus `REGISTRY_ONLY` would tighten it.
-- `docs/observability.md` and two dashboard ConfigMaps still contain Spanish
-  text; they were not part of this change.
 
 ### Future work
 

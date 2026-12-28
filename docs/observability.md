@@ -1,73 +1,75 @@
-# Observabilidad de flights-api (homelab pop-os)
+# Observability of flights-api (homelab)
 
-Notas de estudio. Todo lo de abajo existe en el repo o se verificó el 2026-10-19.
+How metrics, logs, traces and alerts work on the k3s cluster. The metrics sections were checked against the live cluster on 2026-10-19; Loki, Alloy and Jaeger were added after that.
 
-## 1. Mapa del stack
+## 1. Stack map
 
-kube-prometheus-stack 92.3.0 en ns `monitoring` (Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter). Retención 2d / 2GB.
+kube-prometheus-stack 92.3.0 in the `monitoring` namespace (Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter). Retention: 2 days / 2 GB.
 
-**Qué recoge Prometheus hoy** (`count by (job) (up)`): kubelet (incluye cAdvisor, de ahí `container_memory_working_set_bytes`), apiserver, node-exporter, kube-state-metrics, operator, Alertmanager, Grafana, Prometheus, `pilot` (istiod, ServiceMonitor) y `monitoring/envoy-stats` (3 targets).
+**What Prometheus collects** (`count by (job) (up)`): kubelet (which includes cAdvisor, the source of `container_memory_working_set_bytes`), apiserver, node-exporter, kube-state-metrics, the operator, Alertmanager, Grafana, Prometheus itself, `pilot` (istiod, through a ServiceMonitor) and `monitoring/envoy-stats` (3 targets).
 
-**envoy-stats** es el PodMonitor oficial de Istio (`additionalPodMonitors`). Tres pasos de relabeling importan:
-- `keep` del contenedor `istio-proxy`: solo se scrapea el sidecar, no la app.
-- `keep` de pods con la annotation `prometheus.io/scrape`.
-- `__address__` se arma con la annotation `prometheus.io/port` = **15020**. Istio escribe ahí el puerto de pilot-agent, que hace *merge* de las métricas de Envoy con las de la app (`enablePrometheusMerge: true`).
+**envoy-stats** is Istio's official PodMonitor (`additionalPodMonitors`). Three relabeling steps matter:
+- `keep` on the `istio-proxy` container: only the sidecar is scraped, not the app.
+- `keep` on pods annotated with `prometheus.io/scrape`.
+- `__address__` is built from the `prometheus.io/port` annotation = **15020**. Istio writes the pilot-agent port there, and pilot-agent *merges* Envoy's metrics with the app's (`enablePrometheusMerge: true`).
 
-**Qué no recoge y por qué**
-- etcd, scheduler, controller-manager y kube-proxy están `enabled: false` en los values: k3s los embebe en un solo proceso, sus endpoints estándar no existen y los targets quedarían DOWN falsos.
-- CoreDNS también está `enabled: false`: su Service headless vive en `kube-system`, que `platform-infra` no admite como destination.
+**What it does not collect, and why**
+- etcd, scheduler, controller-manager and kube-proxy are `enabled: false` in the values: k3s embeds them in a single process, their standard endpoints do not exist, and the targets would be falsely DOWN.
+- CoreDNS is also `enabled: false`: its headless Service lives in `kube-system`, which `platform-infra` does not allow as a destination.
 - The app's own metrics (`http_requests_total`, `provider_errors_total`, `http_request_duration_seconds`): `/metrics` answers 200, but the :15020 merge does not include them. The Deployment's pod template has no `prometheus.io/*` annotations, so Istio does not know where the app's endpoint is (the ones visible on the live pod are injected by Istio and point to 15020). The pod template needs `prometheus.io/scrape: "true"`, `port: "8000"`, `path: "/metrics"`.
 
-## 2. Las queries del dashboard "flights-api RED"
+## 2. The queries behind the "flights-api RED" dashboard
 
-Todas usan métricas Istio de `destination_workload="flights-api-staging"`, salvo memoria (cAdvisor).
+All of them use Istio metrics for `destination_workload="flights-api-staging"`, except memory (cAdvisor). `reporter="destination"` counts each request once: with sidecars on both ends, the source proxy reports the same request again.
 
 ```promql
-sum(rate(istio_requests_total{destination_workload="flights-api-staging"}[5m]))
+sum(rate(istio_requests_total{reporter="destination",destination_workload="flights-api-staging"}[5m]))
 ```
-**Request rate.** `rate()` convierte el counter acumulado en requests/s promedio sobre 5m (maneja resets). `sum()` colapsa todas las series (una por pod, código, origen) en una.
+**Request rate.** `rate()` turns the cumulative counter into average requests/s over 5 minutes (and handles resets). `sum()` collapses every series (one per pod, code, source) into one.
 
 ```promql
 (sum(rate(istio_requests_total{...,response_code=~"5.."}[5m])) or vector(0))
   / sum(rate(istio_requests_total{...}[5m])) * 100
 ```
-**Error rate %.** Cociente de 5xx sobre total. `or vector(0)` devuelve 0 cuando no hay series 5xx; sin eso el numerador estaría vacío y el panel mostraría "no data" en vez de 0%.
+**Error rate %.** 5xx over the total. `or vector(0)` returns 0 when there are no 5xx series; without it the numerator would be empty and the panel would show "no data" instead of 0%.
 
 ```promql
 histogram_quantile(0.95,
   sum by (le) (rate(istio_request_duration_milliseconds_bucket{...}[5m])))
 ```
-**Latencia p95.** El histogram guarda counters por bucket `le`. Se hace `rate` por bucket, `sum by (le)` conserva solo el eje de buckets (suma entre pods) y `histogram_quantile` interpola el percentil 95 (en ms). Es una estimación: la precisión depende de los límites de los buckets.
+**p95 latency.** The histogram keeps one counter per `le` bucket. `rate` is taken per bucket, `sum by (le)` keeps only the bucket axis (adding pods together), and `histogram_quantile` interpolates the 95th percentile in ms. It is an estimate: its precision depends on the bucket boundaries.
 
 ```promql
 sum by (container) (container_memory_working_set_bytes{
   pod=~"flights-api-staging-[a-z0-9]{8,10}-[a-z0-9]{5}", container!=""})
 ```
-**Memoria por contenedor.** `sum by (container)` separa app e `istio-proxy`. `container!=""` descarta la serie agregada del pod. **Por qué cambió el regex** (commit 99068cf): `flights-api-staging-[a-z0-9]+-[a-z0-9]+` también casaba `flights-api-staging-postgresql-0`. Ahora fija el hash del ReplicaSet (8-10 caracteres) y el sufijo del pod (5), que solo existen en pods de un Deployment.
+**Memory per container.** `sum by (container)` separates the app from `istio-proxy`. `container!=""` drops the pod's aggregate series. **Why the regex changed** (commit 99068cf): `flights-api-staging-[a-z0-9]+-[a-z0-9]+` also matched `flights-api-staging-postgresql-0`. It now pins the ReplicaSet hash (8-10 characters) and the pod suffix (5), which only exist on a Deployment's pods.
 
-## 3. Alertas (`monitoring/dashboards/flights-api-alerts.yaml`)
+## 3. Alerts
 
-Una PrometheusRule, grupo `flights-api`. Prometheus la toma de cualquier namespace porque `ruleSelectorNilUsesHelmValues: false`.
+Prometheus rules live in `monitoring/dashboards/flights-api-alerts.yaml`. Prometheus picks them up from any namespace because `ruleSelectorNilUsesHelmValues: false`.
 
-| Alerta | expr | for | severity |
+| Alert | Condition | for | severity |
 |---|---|---|---|
-| FlightsApiHighErrorRate | `(sum(rate(istio_requests_total{destination_workload="flights-api-staging",response_code=~"5.."}[5m])) or vector(0)) / sum(rate(istio_requests_total{destination_workload="flights-api-staging"}[5m])) > 0.01` | 5m | warning |
+| FlightsApiHighErrorRate | more than 1% of requests answered with 5xx (5m rate) | 5m | warning |
 | FlightsApiDown | `kube_deployment_status_replicas_available{namespace="staging",deployment="flights-api-staging"} == 0` | 1m | critical |
 
-**Ciclo.** En cada evaluación, si la expr devuelve series, la alerta pasa a **pending**; si la condición se mantiene durante `for`, pasa a **firing** y se envía a Alertmanager; si la expr deja de devolver series, vuelve a **inactive**. Sin tráfico, HighErrorRate da 0/0 = NaN: no hay serie que cumpla `> 0.01` y no dispara.
+A third alert, `FlightsWorkerNoDeals` (`flights-worker-log-alert.yaml`), is evaluated by the **Loki ruler** on the worker's logs. The CronJob's pods live for seconds, so Prometheus never gets to scrape them.
 
-**Alertmanager sin receiver.** Verificado en el Secret: el único receiver es `"null"` y es el de la ruta por defecto (`group_by: namespace`, `repeat_interval: 12h`). Las alertas llegan y se ven en la UI de Alertmanager y en la serie `ALERTS` de Prometheus, pero no salen a ningún lado (ni mail, ni Slack). FlightsApiDown llegó a firing el 2026-10-19 y es visible en `max_over_time(ALERTS{alertname="FlightsApiDown",alertstate="firing"}[2h])`.
+**Lifecycle.** On each evaluation, if the expression returns series the alert becomes **pending**; if the condition holds for `for`, it becomes **firing** and goes to Alertmanager; when the expression returns nothing it goes back to **inactive**. With no traffic, FlightsApiHighErrorRate is 0/0 = NaN: nothing satisfies `> 0.01` and it does not fire.
 
-## 4. Incidente: escalar a 0 no disparaba FlightsApiDown
+**Alertmanager has no receiver.** On 2026-10-19 the only receiver was `"null"`, on the default route (`group_by: namespace`, `repeat_interval: 12h`). Alerts are visible in the Alertmanager UI and in Prometheus's `ALERTS` series, but nothing is sent by mail or Slack. FlightsApiDown reached firing that day.
 
-- **Síntoma.** Con `flights-api-staging` escalado a 0 la alerta no llegaba a pending: el Deployment volvía a 1 réplica antes de cumplir `for: 1m`.
-- **Hipótesis descartadas.** Escalar a mano no alcanza porque `selfHeal: true` revierte el cambio. Quitar el auto-sync de la Application con un patch al `syncPolicy` tampoco: el controlador que genera la Application (el ApplicationSet) lo deshacía.
-- **Causa.** Dos capas de reconciliación desde Git: `selfHeal` sobre el Deployment y el generador de la Application sobre su `syncPolicy`. Cualquier cambio manual aguas abajo era revertido.
-- **Fix.** Pausar al que reconcilia: `argocd-application-controller` a 0 réplicas, auto-sync de `platform-root` pausado, Deployment a 0 y esperar `for: 1m`. Después se restauró todo (controller 1/1, `platform-root` con `automated: prune+selfHeal` como en Git, Deployment 1/1) y se verificó Synced/Healthy.
-- **Lección.** Para probar una alerta sobre un recurso gestionado por GitOps hay que pausar a quien lo reconcilia, no solo tocar el recurso, y verificar Synced/Healthy al restaurar. Ver también `status.operationState.finishedAt` antes de creerle a un mensaje de error de ArgoCD.
+## 4. Incident: scaling to 0 did not fire FlightsApiDown
 
-## 5. Loki y Jaeger (no desplegados)
+- **Symptom.** With `flights-api-staging` scaled to 0, the alert never reached pending: the Deployment was back to 1 replica before `for: 1m` elapsed.
+- **Discarded attempts.** Scaling by hand is not enough, because `selfHeal: true` reverts it. Patching auto-sync out of the Application's `syncPolicy` did not work either: the controller that generates the Application (the ApplicationSet) undid it.
+- **Cause.** Two layers reconciling from Git: `selfHeal` on the Deployment, and the ApplicationSet on the Application's `syncPolicy`. Any manual change downstream was reverted.
+- **Fix.** Pause the reconcilers: `argocd-application-controller` to 0 replicas, auto-sync of `platform-root` paused, Deployment to 0, then wait for `for: 1m`. Everything was restored afterwards (controller 1/1, `platform-root` with `automated: prune+selfHeal` as in Git, Deployment 1/1) and checked to be Synced/Healthy.
+- **Lesson.** To test an alert on a GitOps-managed resource, pause whatever reconciles it, not just the resource, and check Synced/Healthy after restoring. Also look at `status.operationState.finishedAt` before trusting an ArgoCD error message.
 
-**Loki (logs).** Resuelve "¿qué dijo el pod X cuando falló?" sin `kubectl logs` pod por pod y sobreviviendo a reinicios. Va de la mano de un agente que lea los logs de cada nodo (Alloy, que reemplaza a Promtail) y del datasource en Grafana → Explore. Indexa solo labels (namespace, pod, container), así que es barato frente a Elasticsearch. Recomendarlo cuando el cliente ya tiene Prometheus/Grafana y necesita correlacionar un pico de métricas con los logs de ese momento. Aviso: para sacarlo de una prueba hace falta storage objeto (S3) y retención definida.
+## 5. Logs and traces
 
-**Jaeger (tracing).** Resuelve "¿en qué hop de la cadena api → worker → DB se fue la latencia?", que las métricas agregadas no muestran. Va de la mano de los sidecars de Istio (generan los spans), un `extensionProvider` en istiod, un recurso `Telemetry` con el porcentaje de sampling y, sobre todo, **que la app propague los headers** (`traceparent`, `x-b3-*`); sin eso cada hop es un trace de un solo span. Recomendarlo con muchos microservicios y problemas de latencia entre ellos; con un monolito o dos servicios, las métricas RED alcanzan.
+**Loki (logs).** Answers "what did pod X say when it failed?" without running `kubectl logs` pod by pod, and survives restarts. Alloy (the successor to Promtail) reads the logs and ships them; Grafana queries them in Explore. Loki indexes only labels (namespace, pod, container), which makes it cheap compared with Elasticsearch. Outside a homelab it needs object storage (S3) and a retention policy.
+
+**Jaeger (traces).** Answers "in which hop did the latency go?", which aggregated metrics cannot show. The Istio sidecars generate the spans; an `extensionProvider` in istiod and a `Telemetry` resource (`mesh/istio-system/telemetry.yaml`) send them with a sampling percentage. The **app has to propagate the trace headers** (`traceparent`, `x-b3-*`); otherwise every hop is a separate single-span trace. Tracing pays off with many services; with one or two, the RED metrics are usually enough.

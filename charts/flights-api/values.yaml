@@ -121,7 +121,21 @@ istio:
 nodeSelector: {}
 tolerations: []
 
-# Pod and container securityContext. Empty renders nothing; each environment
-# opts in from its own values file (today: staging).
-podSecurityContext: {}
-securityContext: {}
+# Hardened by default, so an environment cannot forget to opt in.
+# Pod level. 10001 is the `app` user of the api image; numeric so the kubelet
+# can verify runAsNonRoot.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# The api writes nothing to disk (logs go to stdout, PYTHONDONTWRITEBYTECODE=1
+# in the image), so no writable volume is mounted.
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
